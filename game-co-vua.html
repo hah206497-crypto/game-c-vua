@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CỜ VUA DUC ANH - ĐA CHẾ ĐỘ</title>
+    <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+    <style>
+        :root { --main: #27ae60; --dark: #121212; --panel: #1e1e1e; }
+        body { background: var(--dark); color: white; font-family: 'Segoe UI', sans-serif; margin: 0; display: flex; flex-direction: column; align-items: center; }
+        
+        /* Menu Navbar */
+        #navbar { background: var(--panel); width: 100%; padding: 12px 0; display: flex; justify-content: center; gap: 25px; border-bottom: 3px solid var(--main); position: sticky; top: 0; z-index: 100; }
+        .nav-link { color: #fff; text-decoration: none; font-weight: bold; font-size: 0.9em; text-transform: uppercase; }
+        .nav-link:hover { color: var(--main); }
+
+        #header { text-align: center; margin: 15px 0; }
+        #header h1 { margin: 0; font-size: 2em; letter-spacing: 2px; }
+        #header p { margin: 0; color: #888; font-weight: bold; }
+
+        /* Bàn cờ fix lỗi phóng to quân */
+        #myBoard { width: 95%; max-width: 400px; border: 5px solid #333; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        #myBoard img { max-width: 100% !important; height: auto !important; }
+
+        /* Bảng điều khiển */
+        .controls { width: 90%; max-width: 400px; background: var(--panel); padding: 20px; border-radius: 15px; margin-top: 15px; box-sizing: border-box; }
+        .status-box { text-align: center; margin-bottom: 15px; font-size: 1.2em; color: #f1c40f; font-weight: bold; min-height: 1.5em; }
+        
+        .row { display: flex; justify-content: space-between; margin-bottom: 12px; align-items: center; }
+        select, button { background: #333; color: white; border: 1px solid #444; padding: 10px; border-radius: 8px; font-weight: bold; }
+        
+        .btn-reset { width: 100%; background: var(--main); border: none; padding: 14px; font-size: 1.1em; cursor: pointer; margin-top: 5px; }
+        .btn-reset:active { transform: scale(0.98); }
+
+        /* Hiệu ứng chọn ô */
+        .highlight { box-shadow: inset 0 0 3px 3px var(--main) !important; }
+    </style>
+</head>
+<body>
+
+    <nav id="navbar">
+        <a href="#" class="nav-link">TRANG CHỦ</a>
+        <a href="#" class="nav-link">CỬA HÀNG</a>
+        <a href="#" class="nav-link">HỒ SƠ</a>
+        <a href="#" class="nav-link">BẠN BÈ</a>
+    </nav>
+
+    <div id="header">
+        <h1>CỜ VUA</h1>
+        <p>duc anh</p>
+    </div>
+
+    <div id="myBoard"></div>
+
+    <div class="controls">
+        <div class="status-box" id="status">Lượt Trắng</div>
+        
+        <div class="row">
+            <label>Chế độ chơi:</label>
+            <select id="gameMode" onchange="resetGame()">
+                <option value="pve">Đấu với BOT (AI Pro)</option>
+                <option value="pvp">Người với Người</option>
+            </select>
+        </div>
+
+        <div class="row">
+            <label>Giao diện quân:</label>
+            <select id="skin" onchange="initBoard()">
+                <option value="wikipedia">Cổ điển</option>
+                <option value="alpha">Hiện đại</option>
+                <option value="uscf">Hoàng gia</option>
+            </select>
+        </div>
+
+        <button class="btn-reset" onclick="resetGame()">BẮT ĐẦU VÁN MỚI</button>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.5.1.min.js"></script>
+    <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+
+    <script>
+        var board = null;
+        var game = new Chess();
+        var selectedSquare = null;
+
+        // --- HÀM TÍNH ĐIỂM AI ---
+        var weights = { p: 10, n: 30, b: 30, r: 50, q: 90, k: 900 };
+        function evaluateBoard() {
+            var total = 0;
+            game.board().forEach(row => {
+                row.forEach(p => {
+                    if (p) {
+                        var v = weights[p.type];
+                        total += (p.color === 'w' ? -v : v);
+                    }
+                });
+            });
+            return total;
+        }
+
+        // --- BOT THÔNG MINH ---
+        function makeBestMove() {
+            var moves = game.moves();
+            if (moves.length === 0) return;
+
+            var bestMove = null;
+            var bestValue = -9999;
+
+            moves.forEach(m => {
+                game.move(m);
+                var val = evaluateBoard();
+                game.undo();
+                if (val > bestValue) {
+                    bestValue = val;
+                    bestMove = m;
+                }
+            });
+
+            game.move(bestMove || moves[0]);
+            board.position(game.fen());
+            updateStatus();
+        }
+
+        // --- XỬ LÝ CLICK CHUỘT (CHƠI 2 LẦN BẤM) ---
+        function onSquareClick() {
+            var square = $(this).attr('data-square');
+            var piece = game.get(square);
+
+            // Bấm lần 1: Chọn quân của bên đến lượt
+            if (selectedSquare === null) {
+                if (piece && piece.color === game.turn()) {
+                    selectedSquare = square;
+                    $('.square-55d63').removeClass('highlight');
+                    $('.square-' + square).addClass('highlight');
+                }
+                return;
+            }
+
+            // Bấm lần 2: Thực hiện nước đi
+            var move = game.move({ from: selectedSquare, to: square, promotion: 'q' });
+
+            if (move === null) {
+                // Đổi quân nếu bấm vào quân khác của mình
+                if (piece && piece.color === game.turn()) {
+                    selectedSquare = square;
+                    $('.square-55d63').removeClass('highlight');
+                    $('.square-' + square).addClass('highlight');
+                } else {
+                    selectedSquare = null;
+                    $('.square-55d63').removeClass('highlight');
+                }
+            } else {
+                // Đi thành công
+                selectedSquare = null;
+                $('.square-55d63').removeClass('highlight');
+                board.position(game.fen());
+                updateStatus();
+
+                // Nếu là chế độ BOT và chưa hết ván
+                if ($('#gameMode').val() === 'pve' && !game.game_over()) {
+                    $('#status').text("Bot đang tính...");
+                    setTimeout(makeBestMove, 600);
+                }
+            }
+        }
+
+        function updateStatus() {
+            var turn = game.turn() === 'w' ? 'Trắng' : 'Đen';
+            var statusStr = 'Lượt ' + turn;
+            if (game.in_checkmate()) statusStr = "CHIẾU BÍ! " + (game.turn() === 'w' ? 'Đen' : 'Trắng') + " thắng.";
+            else if (game.in_draw()) statusStr = "HÒA!";
+            else if (game.in_check()) statusStr += " (Chiếu!)";
+            $('#status').text(statusStr);
+        }
+
+        function initBoard() {
+            var skin = $('#skin').val();
+            var config = {
+                position: game.fen(),
+                draggable: false, // Tắt kéo thả để fix lỗi hiển thị
+                pieceTheme: 'https://chessboardjs.com/img/chesspieces/' + skin + '/{piece}.png'
+            };
+            board = Chessboard('myBoard', config);
+            // Gán sự kiện click cho ô
+            $('.square-55d63').off('click').on('click', onSquareClick);
+        }
+
+        function resetGame() {
+            game.reset();
+            initBoard();
+            updateStatus();
+        }
+
+        $(document).ready(function() {
+            initBoard();
+            updateStatus();
+            $(window).resize(board.resize);
+        });
+    </script>
+</body>
+</html>
